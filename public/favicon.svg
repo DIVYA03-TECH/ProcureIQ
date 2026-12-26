@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ProcureIQ">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#edf6f9" stroke="#e29578" stroke-width="4" />
+  <text
+    x="32"
+    y="41"
+    text-anchor="middle"
+    fill="#006d77"
+    font-family="Inter, system-ui, -apple-system, sans-serif"
+    font-size="25"
+    font-weight="700"
+    letter-spacing="-0.5"
+  >PQ</text>
+</svg>

@@ -1,0 +1,929 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Primitive helpers ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'lokwanidivya768@gmail.com';
+    }
+
+    function userDocExists() {
+      return isVerified() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function userStatus() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status;
+    }
+
+    function isActiveUser() {
+      return userDocExists() && userStatus() == 'Active';
+    }
+
+    function hasRole(r) {
+      return isActiveUser() && userRole() == r;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && (!userDocExists() || userStatus() == 'Active'))
+        || hasRole('Admin');
+    }
+
+    function isManager() {
+      return isAdmin() || hasRole('Manager');
+    }
+
+    function isProcurement() {
+      return isAdmin() || hasRole('Procurement Officer');
+    }
+
+    function isFinance() {
+      return isAdmin() || hasRole('Finance Officer');
+    }
+
+    function isStaff() {
+      return isVerified() && (isBootstrappedAdmin() || isActiveUser());
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isReqString(data, key, minLen, maxLen) {
+      return (key in data) && data[key] is string && data[key].size() >= minLen && data[key].size() <= maxLen;
+    }
+
+    function isValidCurrency(val) {
+      return val in ['INR', 'USD', 'EUR'];
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidUser(data) {
+      return isReqString(data, 'uid', 1, 128)
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isReqString(data, 'email', 3, 200)
+        && isReqString(data, 'displayName', 1, 120)
+        && data.role in ['Admin', 'Manager', 'Procurement Officer', 'Finance Officer', 'Employee']
+        && data.status in ['Pending', 'Active', 'Inactive']
+        && isOptString(data, 'departmentId', 128)
+        && isOptString(data, 'departmentName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminSentinel(data) {
+      return isReqString(data, 'uid', 1, 128)
+        && isReqString(data, 'email', 3, 200)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return isReqString(data, 'id', 1, 128)
+        && isReqString(data, 'organizationName', 1, 160)
+        && isValidCurrency(data.currency)
+        && data.tier1MaxAmount is number && data.tier1MaxAmount >= 0
+        && data.tier2MaxAmount is number && data.tier2MaxAmount >= data.tier1MaxAmount
+        && data.slaApprovalDays is int && data.slaApprovalDays >= 1 && data.slaApprovalDays <= 90
+        && data.slaPoCreationDays is int && data.slaPoCreationDays >= 1 && data.slaPoCreationDays <= 90
+        && data.slaInvoiceVerificationDays is int && data.slaInvoiceVerificationDays >= 1 && data.slaInvoiceVerificationDays <= 90
+        && isOptString(data, 'businessDaysLabel', 60)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDepartment(data) {
+      return isReqString(data, 'code', 1, 40)
+        && isReqString(data, 'name', 1, 120)
+        && isOptString(data, 'costCenter', 60)
+        && isOptString(data, 'headEmail', 200)
+        && data.status in ['Active', 'Inactive']
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return isReqString(data, 'employeeCode', 1, 40)
+        && isReqString(data, 'name', 1, 120)
+        && isReqString(data, 'email', 3, 200)
+        && isReqString(data, 'departmentId', 1, 128)
+        && isOptString(data, 'departmentName', 120)
+        && isOptString(data, 'designation', 120)
+        && data.status in ['Active', 'Inactive']
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendor(data) {
+      return isReqString(data, 'vendorCode', 1, 40)
+        && isReqString(data, 'name', 1, 160)
+        && isOptString(data, 'contactName', 120)
+        && isOptString(data, 'email', 200)
+        && isOptString(data, 'phone', 40)
+        && isOptString(data, 'address', 400)
+        && isOptString(data, 'gstin', 30)
+        && isOptString(data, 'category', 80)
+        && data.status in ['Active', 'Inactive', 'Blocked']
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return isReqString(data, 'sku', 1, 60)
+        && isReqString(data, 'name', 1, 160)
+        && isOptString(data, 'description', 400)
+        && isOptString(data, 'category', 80)
+        && isReqString(data, 'unit', 1, 40)
+        && data.estimatedUnitPrice is number && data.estimatedUnitPrice >= 0
+        && data.status in ['Active', 'Inactive']
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApprovalRule(data) {
+      return isReqString(data, 'name', 1, 120)
+        && data.minAmount is number && data.minAmount >= 0
+        && data.maxAmount is number && data.maxAmount >= data.minAmount
+        && data.sequenceRoles is list && data.sequenceRoles.size() >= 1 && data.sequenceRoles.size() <= 5
+        && data.sequenceRoles[0] is string
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlaRule(data) {
+      return isReqString(data, 'stage', 1, 60)
+        && data.businessDays is int && data.businessDays >= 1 && data.businessDays <= 90
+        && isOptString(data, 'description', 240)
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseRequest(data) {
+      return isReqString(data, 'prNumber', 1, 40)
+        && isOptString(data, 'employeeId', 128)
+        && isReqString(data, 'employeeName', 1, 120)
+        && isReqString(data, 'employeeUid', 1, 128)
+        && isReqString(data, 'departmentId', 1, 128)
+        && isOptString(data, 'departmentName', 120)
+        && data.totalAmount is number && data.totalAmount >= 0
+        && isValidCurrency(data.currency)
+        && isReqString(data, 'requiredDate', 1, 40)
+        && isReqString(data, 'justification', 0, 1000)
+        && (!('itemCount' in data) || (data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 200))
+        && data.status in ['Draft', 'Pending', 'Returned for Modification', 'Approved', 'Rejected', 'Cancelled']
+        && (!('requiredSequence' in data) || (data.requiredSequence is list && data.requiredSequence.size() <= 5))
+        && data.approvalStepIndex is int && data.approvalStepIndex >= 0 && data.approvalStepIndex <= 5
+        && isOptString(data, 'currentApproverRole', 40)
+        && isOptString(data, 'submittedAt', 40)
+        && isOptString(data, 'approvedAt', 40)
+        && isOptString(data, 'poId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLineItem(data) {
+      return isReqString(data, 'itemName', 1, 160)
+        && isOptString(data, 'productId', 128)
+        && isOptString(data, 'description', 400)
+        && (!('quantity' in data) || (data.quantity is number && data.quantity >= 0))
+        && (!('orderedQty' in data) || (data.orderedQty is number && data.orderedQty >= 0))
+        && (!('receivedQty' in data) || (data.receivedQty is number && data.receivedQty >= 0))
+        && (!('acceptedQty' in data) || (data.acceptedQty is number && data.acceptedQty >= 0))
+        && (!('rejectedQty' in data) || (data.rejectedQty is number && data.rejectedQty >= 0))
+        && (!('unitPrice' in data) || (data.unitPrice is number && data.unitPrice >= 0))
+        && (!('lineTotal' in data) || (data.lineTotal is number && data.lineTotal >= 0))
+        && isOptString(data, 'poItemId', 128);
+    }
+
+    function isValidApproval(data) {
+      return isReqString(data, 'prId', 1, 128)
+        && isReqString(data, 'prNumber', 1, 40)
+        && isOptString(data, 'departmentId', 128)
+        && data.stepIndex is int && data.stepIndex >= 0 && data.stepIndex <= 5
+        && isReqString(data, 'requiredRole', 1, 40)
+        && isReqString(data, 'approverUid', 1, 128)
+        && isReqString(data, 'approverName', 1, 120)
+        && data.action in ['Approved', 'Rejected', 'Returned for Modification']
+        && isReqString(data, 'reason', 1, 1000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPurchaseOrder(data) {
+      return isReqString(data, 'poNumber', 1, 40)
+        && isReqString(data, 'prId', 1, 128)
+        && isReqString(data, 'prNumber', 1, 40)
+        && isReqString(data, 'vendorId', 1, 128)
+        && isReqString(data, 'vendorName', 1, 160)
+        && isReqString(data, 'departmentId', 1, 128)
+        && isOptString(data, 'departmentName', 120)
+        && data.totalAmount is number && data.totalAmount >= 0
+        && isValidCurrency(data.currency)
+        && isReqString(data, 'orderDate', 1, 40)
+        && isReqString(data, 'expectedDeliveryDate', 1, 40)
+        && isOptString(data, 'deliveryTerms', 400)
+        && data.status in ['Created', 'Issued', 'Partially Received', 'Received', 'Completed', 'Cancelled']
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGoodsReceipt(data) {
+      return isReqString(data, 'grnNumber', 1, 40)
+        && isReqString(data, 'poId', 1, 128)
+        && isReqString(data, 'poNumber', 1, 40)
+        && isReqString(data, 'vendorId', 1, 128)
+        && isReqString(data, 'vendorName', 1, 160)
+        && isOptString(data, 'departmentId', 128)
+        && isReqString(data, 'receivedDate', 1, 40)
+        && (!('totalOrderedQty' in data) || (data.totalOrderedQty is number && data.totalOrderedQty >= 0))
+        && (!('totalReceivedQty' in data) || (data.totalReceivedQty is number && data.totalReceivedQty >= 0))
+        && (!('totalAcceptedQty' in data) || (data.totalAcceptedQty is number && data.totalAcceptedQty >= 0))
+        && (!('totalRejectedQty' in data) || (data.totalRejectedQty is number && data.totalRejectedQty >= 0))
+        && data.inspectionStatus in ['Accepted', 'Partially Accepted', 'Rejected', 'Pending Inspection']
+        && isOptString(data, 'notes', 800)
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return isReqString(data, 'invoiceNumber', 1, 80)
+        && isReqString(data, 'vendorId', 1, 128)
+        && isReqString(data, 'vendorName', 1, 160)
+        && isReqString(data, 'poId', 1, 128)
+        && isReqString(data, 'poNumber', 1, 40)
+        && isOptString(data, 'departmentId', 128)
+        && isOptString(data, 'departmentName', 120)
+        && data.totalAmount is number && data.totalAmount >= 0
+        && isValidCurrency(data.currency)
+        && isReqString(data, 'invoiceDate', 1, 40)
+        && isReqString(data, 'dueDate', 1, 40)
+        && data.verificationStatus in ['Pending', 'Matched', 'Mismatch', 'Verified', 'Rejected']
+        && data.paymentStatus in ['Pending', 'Scheduled', 'Paid', 'Failed']
+        && (!('mismatchFlags' in data) || (data.mismatchFlags is list && data.mismatchFlags.size() <= 20))
+        && data.duplicateFlag is bool
+        && data.missingGrnFlag is bool
+        && isOptString(data, 'verifiedByUid', 128)
+        && isOptString(data, 'verifiedAt', 40)
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return isReqString(data, 'paymentRef', 1, 80)
+        && isReqString(data, 'invoiceId', 1, 128)
+        && isReqString(data, 'invoiceNumber', 1, 80)
+        && isReqString(data, 'vendorId', 1, 128)
+        && isReqString(data, 'vendorName', 1, 160)
+        && data.amount is number && data.amount > 0
+        && isValidCurrency(data.currency)
+        && isReqString(data, 'paymentDate', 1, 40)
+        && data.status in ['Pending', 'Scheduled', 'Paid', 'Failed']
+        && isOptString(data, 'transactionReference', 120)
+        && isOptString(data, 'notes', 500)
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProcessLog(data) {
+      return data.entityType in ['PR', 'PO', 'GRN', 'Invoice', 'Payment']
+        && isReqString(data, 'entityId', 1, 128)
+        && isReqString(data, 'refNumber', 1, 60)
+        && isOptString(data, 'prId', 128)
+        && data.stage in ['Requisition', 'Approval', 'PO', 'Goods Receipt', 'Invoice Verification', 'Payment']
+        && isOptString(data, 'departmentId', 128)
+        && isOptString(data, 'departmentName', 120)
+        && isOptString(data, 'assigneeUid', 128)
+        && isOptString(data, 'assigneeName', 120)
+        && isReqString(data, 'startedAt', 1, 40)
+        && isOptString(data, 'endedAt', 40)
+        && (!('durationBusinessDays' in data) || data.durationBusinessDays is number)
+        && (!('slaBusinessDays' in data) || data.slaBusinessDays is number)
+        && (!('delayBusinessDays' in data) || data.delayBusinessDays is number)
+        && data.status in ['Completed', 'Current', 'Pending', 'Delayed', 'Failed']
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDocument(data) {
+      return isReqString(data, 'name', 1, 200)
+        && isReqString(data, 'category', 1, 80)
+        && data.fileType in ['PDF', 'DOCX', 'TXT']
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 20000000
+        && data.allowedRoles is list && data.allowedRoles.size() >= 1 && data.allowedRoles.size() <= 5
+        && data.allowedRoles[0] is string
+        && data.status in ['Processing', 'Indexed', 'Failed']
+        && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 5000
+        && isOptString(data, 'errorMessage', 600)
+        && isReqString(data, 'uploadedByUid', 1, 128)
+        && isOptString(data, 'uploadedByName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentChunk(data) {
+      return isReqString(data, 'docId', 1, 128)
+        && isReqString(data, 'documentName', 1, 200)
+        && isReqString(data, 'category', 1, 80)
+        && data.pageNumber is int && data.pageNumber >= 1 && data.pageNumber <= 5000
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 5000
+        && isReqString(data, 'text', 1, 4000)
+        && (!('embedding' in data) || (data.embedding is list && data.embedding.size() <= 3072))
+        && isOptString(data, 'embeddingModel', 80)
+        && data.allowedRoles is list && data.allowedRoles.size() >= 1 && data.allowedRoles.size() <= 5
+        && data.allowedRoles[0] is string
+        && isReqString(data, 'uploadedByUid', 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatSession(data) {
+      return isReqString(data, 'userUid', 1, 128)
+        && isReqString(data, 'title', 1, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return isReqString(data, 'sessionId', 1, 128)
+        && isReqString(data, 'userUid', 1, 128)
+        && data.role in ['user', 'assistant']
+        && isReqString(data, 'content', 1, 12000)
+        && (!('facts' in data) || (data.facts is list && data.facts.size() <= 30))
+        && (!('recommendations' in data) || (data.recommendations is list && data.recommendations.size() <= 30))
+        && (!('citations' in data) || (data.citations is list && data.citations.size() <= 40))
+        && (!('toolsUsed' in data) || (data.toolsUsed is list && data.toolsUsed.size() <= 20))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAiInsight(data) {
+      return data.type in ['SLA Breach', 'Bottleneck', 'Spend Anomaly', 'Mismatch Pattern', 'Delivery Delay', 'Summary']
+        && data.severity in ['Info', 'Warning', 'Critical']
+        && isReqString(data, 'title', 1, 200)
+        && isReqString(data, 'summary', 1, 4000)
+        && (!('evidenceRefs' in data) || (data.evidenceRefs is list && data.evidenceRefs.size() <= 40))
+        && (!('policyRefs' in data) || (data.policyRefs is list && data.policyRefs.size() <= 20))
+        && isOptString(data, 'recommendation', 2000)
+        && data.status in ['Open', 'Acknowledged', 'Resolved']
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return isReqString(data, 'actorUid', 1, 128)
+        && isReqString(data, 'actorEmail', 0, 200)
+        && isReqString(data, 'actorRole', 1, 40)
+        && isReqString(data, 'action', 1, 120)
+        && isReqString(data, 'entityType', 1, 60)
+        && isOptString(data, 'entityId', 128)
+        && isOptString(data, 'details', 1000)
+        && data.createdAt is timestamp;
+    }
+
+    // ---- Connectivity check doc ----
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // ---- Users (PII restricted to owner or Admin) ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'displayName', 'role', 'departmentId', 'departmentName', 'status', 'createdAt', 'updatedAt'])
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && request.auth.uid == userId && incoming().role == 'Admin' && incoming().status == 'Active')
+          || (request.auth.uid == userId && incoming().role == 'Employee' && incoming().status == 'Pending' && incoming().email == request.auth.token.email)
+          || isAdmin()
+        );
+      allow update: if isSignedIn() && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (request.auth.uid == userId
+              && incoming().role == existing().role
+              && incoming().status == existing().status
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---- Admin sentinels ----
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(adminId)
+        && isValidAdminSentinel(incoming())
+        && incoming().keys().hasAll(['uid', 'email', 'grantedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && incoming().uid == adminId
+        && incoming().grantedAt == request.time
+        && (isBootstrappedAdmin() && request.auth.uid == adminId || isAdmin());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // ---- Settings ----
+    match /settings/{settingId} {
+      allow get: if isStaff() && isValidId(settingId);
+      allow list: if isStaff();
+      allow create: if isAdmin() && isValidId(settingId)
+        && isValidSettings(incoming())
+        && incoming().keys().hasAll(['id', 'organizationName', 'currency', 'tier1MaxAmount', 'tier2MaxAmount', 'slaApprovalDays', 'slaPoCreationDays', 'slaInvoiceVerificationDays', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'organizationName', 'currency', 'tier1MaxAmount', 'tier2MaxAmount', 'slaApprovalDays', 'slaPoCreationDays', 'slaInvoiceVerificationDays', 'businessDaysLabel', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(settingId)
+        && isValidSettings(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organizationName', 'currency', 'tier1MaxAmount', 'tier2MaxAmount', 'slaApprovalDays', 'slaPoCreationDays', 'slaInvoiceVerificationDays', 'businessDaysLabel', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---- Master Data: Departments ----
+    match /departments/{deptId} {
+      allow get: if isStaff() && isValidId(deptId);
+      allow list: if isStaff();
+      allow create: if isAdmin() && isValidId(deptId)
+        && isValidDepartment(incoming())
+        && incoming().keys().hasAll(['code', 'name', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['code', 'name', 'costCenter', 'headEmail', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(deptId)
+        && isValidDepartment(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'costCenter', 'headEmail', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(deptId);
+    }
+
+    // ---- Master Data: Employees (Admin/Manager/Procurement read, Admin write) ----
+    match /employees/{empId} {
+      allow get: if isValidId(empId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+      allow list: if isAdmin() || isManager() || isProcurement() || isFinance();
+      allow create: if isAdmin() && isValidId(empId)
+        && isValidEmployee(incoming())
+        && incoming().keys().hasAll(['employeeCode', 'name', 'email', 'departmentId', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['employeeCode', 'name', 'email', 'departmentId', 'departmentName', 'designation', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(empId)
+        && isValidEmployee(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['employeeCode', 'name', 'email', 'departmentId', 'departmentName', 'designation', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(empId);
+    }
+
+    // ---- Master Data: Vendors (Procurement/Admin write, staff read) ----
+    match /vendors/{vendorId} {
+      allow get: if isStaff() && isValidId(vendorId);
+      allow list: if isStaff();
+      allow create: if isProcurement() && isValidId(vendorId)
+        && isValidVendor(incoming())
+        && incoming().keys().hasAll(['vendorCode', 'name', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['vendorCode', 'name', 'contactName', 'email', 'phone', 'address', 'gstin', 'category', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isProcurement() && isValidId(vendorId)
+        && isValidVendor(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['vendorCode', 'name', 'contactName', 'email', 'phone', 'address', 'gstin', 'category', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(vendorId);
+    }
+
+    // ---- Master Data: Products ----
+    match /products/{productId} {
+      allow get: if isStaff() && isValidId(productId);
+      allow list: if isStaff();
+      allow create: if isAdmin() && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().keys().hasAll(['sku', 'name', 'unit', 'estimatedUnitPrice', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['sku', 'name', 'description', 'category', 'unit', 'estimatedUnitPrice', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'name', 'description', 'category', 'unit', 'estimatedUnitPrice', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // ---- Rules ----
+    match /approval_rules/{ruleId} {
+      allow get: if isStaff() && isValidId(ruleId);
+      allow list: if isStaff();
+      allow create: if isAdmin() && isValidId(ruleId)
+        && isValidApprovalRule(incoming())
+        && incoming().keys().hasAll(['name', 'minAmount', 'maxAmount', 'sequenceRoles', 'active', 'updatedAt'])
+        && incoming().keys().hasOnly(['name', 'minAmount', 'maxAmount', 'sequenceRoles', 'active', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(ruleId)
+        && isValidApprovalRule(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'minAmount', 'maxAmount', 'sequenceRoles', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(ruleId);
+    }
+
+    match /sla_rules/{ruleId} {
+      allow get: if isStaff() && isValidId(ruleId);
+      allow list: if isStaff();
+      allow create: if isAdmin() && isValidId(ruleId)
+        && isValidSlaRule(incoming())
+        && incoming().keys().hasAll(['stage', 'businessDays', 'active', 'updatedAt'])
+        && incoming().keys().hasOnly(['stage', 'businessDays', 'description', 'active', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(ruleId)
+        && isValidSlaRule(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'businessDays', 'description', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(ruleId);
+    }
+
+    // ---- Purchase Requests ----
+    match /purchase_requests/{prId} {
+      allow get: if isValidId(prId) && (
+        isAdmin() || isManager() || isProcurement() || isFinance()
+        || (isStaff() && existing().employeeUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || isManager() || isProcurement() || isFinance()
+        || (isStaff() && existing().employeeUid == request.auth.uid);
+      allow create: if isStaff() && isValidId(prId)
+        && isValidPurchaseRequest(incoming())
+        && incoming().keys().hasAll(['prNumber', 'employeeUid', 'employeeName', 'departmentId', 'totalAmount', 'currency', 'requiredDate', 'justification', 'status', 'approvalStepIndex', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['prNumber', 'employeeId', 'employeeName', 'employeeUid', 'departmentId', 'departmentName', 'totalAmount', 'currency', 'requiredDate', 'justification', 'itemCount', 'status', 'requiredSequence', 'approvalStepIndex', 'currentApproverRole', 'submittedAt', 'approvedAt', 'poId', 'createdAt', 'updatedAt'])
+        && incoming().employeeUid == request.auth.uid
+        && incoming().status in ['Draft', 'Pending']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(prId)
+        && isValidPurchaseRequest(incoming())
+        && incoming().employeeUid == existing().employeeUid
+        && incoming().prNumber == existing().prNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().employeeUid == request.auth.uid
+            && existing().status in ['Draft', 'Returned for Modification', 'Pending']
+            && incoming().status in ['Draft', 'Pending', 'Cancelled']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['departmentId', 'departmentName', 'totalAmount', 'requiredDate', 'justification', 'itemCount', 'status', 'requiredSequence', 'approvalStepIndex', 'currentApproverRole', 'submittedAt', 'updatedAt'])
+          )
+          || (
+            (isManager() || isFinance())
+            && existing().employeeUid != request.auth.uid
+            && existing().status == 'Pending'
+            && incoming().status in ['Pending', 'Approved', 'Rejected', 'Returned for Modification']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvalStepIndex', 'currentApproverRole', 'approvedAt', 'updatedAt'])
+          )
+          || (
+            isProcurement()
+            && existing().status == 'Approved'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['poId', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(prId);
+
+      match /items/{itemId} {
+        allow get: if isValidId(prId) && isValidId(itemId) && (
+          isAdmin() || isManager() || isProcurement() || isFinance()
+          || (isStaff() && get(/databases/$(database)/documents/purchase_requests/$(prId)).data.employeeUid == request.auth.uid)
+        );
+        allow list: if isValidId(prId) && (
+          isAdmin() || isManager() || isProcurement() || isFinance()
+          || (isStaff() && get(/databases/$(database)/documents/purchase_requests/$(prId)).data.employeeUid == request.auth.uid)
+        );
+        allow create: if isStaff() && isValidId(prId) && isValidId(itemId)
+          && isValidLineItem(incoming())
+          && exists(/databases/$(database)/documents/purchase_requests/$(prId))
+          && (isAdmin() || get(/databases/$(database)/documents/purchase_requests/$(prId)).data.employeeUid == request.auth.uid);
+        allow update: if isStaff() && isValidId(prId) && isValidId(itemId)
+          && isValidLineItem(incoming())
+          && (isAdmin() || (
+            get(/databases/$(database)/documents/purchase_requests/$(prId)).data.employeeUid == request.auth.uid
+            && get(/databases/$(database)/documents/purchase_requests/$(prId)).data.status in ['Draft', 'Returned for Modification']
+          ));
+        allow delete: if isStaff() && isValidId(prId) && isValidId(itemId)
+          && (isAdmin() || (
+            get(/databases/$(database)/documents/purchase_requests/$(prId)).data.employeeUid == request.auth.uid
+            && get(/databases/$(database)/documents/purchase_requests/$(prId)).data.status in ['Draft', 'Returned for Modification']
+          ));
+      }
+    }
+
+    // ---- Approvals (append-only, no self-approval) ----
+    match /approvals/{approvalId} {
+      allow get: if isValidId(approvalId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+      allow list: if isAdmin() || isManager() || isProcurement() || isFinance()
+        || (isStaff() && existing().approverUid == request.auth.uid);
+      allow create: if (isAdmin() || isManager() || isFinance()) && isValidId(approvalId)
+        && isValidApproval(incoming())
+        && incoming().keys().hasAll(['prId', 'prNumber', 'stepIndex', 'requiredRole', 'approverUid', 'approverName', 'action', 'reason', 'createdAt'])
+        && incoming().keys().hasOnly(['prId', 'prNumber', 'departmentId', 'stepIndex', 'requiredRole', 'approverUid', 'approverName', 'action', 'reason', 'createdAt'])
+        && incoming().approverUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/purchase_requests/$(incoming().prId))
+        && get(/databases/$(database)/documents/purchase_requests/$(incoming().prId)).data.employeeUid != request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ---- Purchase Orders (created strictly from Approved PR) ----
+    match /purchase_orders/{poId} {
+      allow get: if isValidId(poId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+      allow list: if isAdmin() || isManager() || isProcurement() || isFinance();
+      allow create: if isProcurement() && isValidId(poId)
+        && isValidPurchaseOrder(incoming())
+        && incoming().keys().hasAll(['poNumber', 'prId', 'prNumber', 'vendorId', 'vendorName', 'departmentId', 'totalAmount', 'currency', 'orderDate', 'expectedDeliveryDate', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['poNumber', 'prId', 'prNumber', 'vendorId', 'vendorName', 'departmentId', 'departmentName', 'totalAmount', 'currency', 'orderDate', 'expectedDeliveryDate', 'deliveryTerms', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().status == 'Created'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/purchase_requests/$(incoming().prId))
+        && get(/databases/$(database)/documents/purchase_requests/$(incoming().prId)).data.status == 'Approved';
+      allow update: if (isProcurement() || isFinance()) && isValidId(poId)
+        && isValidPurchaseOrder(incoming())
+        && incoming().prId == existing().prId
+        && incoming().poNumber == existing().poNumber
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (existing().status != 'Cancelled'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expectedDeliveryDate', 'deliveryTerms', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(poId);
+
+      match /items/{itemId} {
+        allow get: if isValidId(poId) && isValidId(itemId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+        allow list: if isValidId(poId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+        allow create: if isProcurement() && isValidId(poId) && isValidId(itemId)
+          && isValidLineItem(incoming())
+          && exists(/databases/$(database)/documents/purchase_orders/$(poId));
+        allow update: if isProcurement() && isValidId(poId) && isValidId(itemId)
+          && isValidLineItem(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['receivedQty', 'acceptedQty', 'rejectedQty']);
+        allow delete: if isAdmin() && isValidId(poId) && isValidId(itemId);
+      }
+    }
+
+    // ---- Goods Receipts ----
+    match /goods_receipts/{grnId} {
+      allow get: if isValidId(grnId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+      allow list: if isAdmin() || isManager() || isProcurement() || isFinance();
+      allow create: if isProcurement() && isValidId(grnId)
+        && isValidGoodsReceipt(incoming())
+        && incoming().keys().hasAll(['grnNumber', 'poId', 'poNumber', 'vendorId', 'vendorName', 'receivedDate', 'inspectionStatus', 'createdByUid', 'createdAt'])
+        && incoming().keys().hasOnly(['grnNumber', 'poId', 'poNumber', 'vendorId', 'vendorName', 'departmentId', 'receivedDate', 'totalOrderedQty', 'totalReceivedQty', 'totalAcceptedQty', 'totalRejectedQty', 'inspectionStatus', 'notes', 'createdByUid', 'createdAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/purchase_orders/$(incoming().poId));
+      allow update: if isProcurement() && isValidId(grnId)
+        && isValidGoodsReceipt(incoming())
+        && incoming().poId == existing().poId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['inspectionStatus', 'notes']);
+      allow delete: if isAdmin() && isValidId(grnId);
+
+      match /items/{itemId} {
+        allow get: if isValidId(grnId) && isValidId(itemId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+        allow list: if isValidId(grnId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+        allow create: if isProcurement() && isValidId(grnId) && isValidId(itemId)
+          && isValidLineItem(incoming())
+          && exists(/databases/$(database)/documents/goods_receipts/$(grnId));
+        allow update, delete: if isAdmin() && isValidId(grnId) && isValidId(itemId);
+      }
+    }
+
+    // ---- Invoices ----
+    match /invoices/{invId} {
+      allow get: if isValidId(invId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+      allow list: if isAdmin() || isManager() || isProcurement() || isFinance();
+      allow create: if isFinance() && isValidId(invId)
+        && isValidInvoice(incoming())
+        && incoming().keys().hasAll(['invoiceNumber', 'vendorId', 'vendorName', 'poId', 'poNumber', 'totalAmount', 'currency', 'invoiceDate', 'dueDate', 'verificationStatus', 'paymentStatus', 'duplicateFlag', 'missingGrnFlag', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['invoiceNumber', 'vendorId', 'vendorName', 'poId', 'poNumber', 'departmentId', 'departmentName', 'totalAmount', 'currency', 'invoiceDate', 'dueDate', 'verificationStatus', 'paymentStatus', 'mismatchFlags', 'duplicateFlag', 'missingGrnFlag', 'verifiedByUid', 'verifiedAt', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().verificationStatus != 'Verified'
+        && exists(/databases/$(database)/documents/purchase_orders/$(incoming().poId));
+      allow update: if isFinance() && isValidId(invId)
+        && isValidInvoice(incoming())
+        && incoming().poId == existing().poId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().verificationStatus != 'Rejected'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'paymentStatus', 'mismatchFlags', 'duplicateFlag', 'missingGrnFlag', 'verifiedByUid', 'verifiedAt', 'updatedAt'])
+            && (
+              incoming().verificationStatus != 'Verified'
+              || (!incoming().duplicateFlag && !incoming().missingGrnFlag && existing().verificationStatus != 'Mismatch')
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(invId);
+
+      match /items/{itemId} {
+        allow get: if isValidId(invId) && isValidId(itemId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+        allow list: if isValidId(invId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+        allow create: if isFinance() && isValidId(invId) && isValidId(itemId)
+          && isValidLineItem(incoming())
+          && exists(/databases/$(database)/documents/invoices/$(invId));
+        allow update, delete: if isAdmin() && isValidId(invId) && isValidId(itemId);
+      }
+    }
+
+    // ---- Payments ----
+    match /payments/{payId} {
+      allow get: if isValidId(payId) && (isAdmin() || isManager() || isFinance());
+      allow list: if isAdmin() || isManager() || isFinance();
+      allow create: if isFinance() && isValidId(payId)
+        && isValidPayment(incoming())
+        && incoming().keys().hasAll(['paymentRef', 'invoiceId', 'invoiceNumber', 'vendorId', 'vendorName', 'amount', 'currency', 'paymentDate', 'status', 'createdByUid', 'createdAt'])
+        && incoming().keys().hasOnly(['paymentRef', 'invoiceId', 'invoiceNumber', 'vendorId', 'vendorName', 'amount', 'currency', 'paymentDate', 'status', 'transactionReference', 'notes', 'createdByUid', 'createdAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId));
+      allow update: if isFinance() && isValidId(payId)
+        && isValidPayment(incoming())
+        && incoming().invoiceId == existing().invoiceId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'transactionReference', 'notes', 'paymentDate']);
+      allow delete: if isAdmin() && isValidId(payId);
+    }
+
+    // ---- Process Logs ----
+    match /process_logs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+      allow list: if isAdmin() || isManager() || isProcurement() || isFinance();
+      allow create: if isStaff() && isValidId(logId)
+        && isValidProcessLog(incoming())
+        && incoming().keys().hasAll(['entityType', 'entityId', 'refNumber', 'stage', 'startedAt', 'status', 'createdByUid', 'createdAt'])
+        && incoming().keys().hasOnly(['entityType', 'entityId', 'refNumber', 'prId', 'stage', 'departmentId', 'departmentName', 'assigneeUid', 'assigneeName', 'startedAt', 'endedAt', 'durationBusinessDays', 'slaBusinessDays', 'delayBusinessDays', 'status', 'createdByUid', 'createdAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isStaff() && isValidId(logId)
+        && isValidProcessLog(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['endedAt', 'durationBusinessDays', 'delayBusinessDays', 'status', 'assigneeUid', 'assigneeName']);
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // ---- Knowledge Base Documents & Chunks (role-filtered) ----
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || (isStaff() && userRole() in existing().allowedRoles));
+      allow list: if isAdmin() || (isStaff() && userRole() in existing().allowedRoles);
+      allow create: if isAdmin() && isValidId(docId)
+        && isValidDocument(incoming())
+        && incoming().keys().hasAll(['name', 'category', 'fileType', 'sizeBytes', 'allowedRoles', 'status', 'chunkCount', 'uploadedByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['name', 'category', 'fileType', 'sizeBytes', 'allowedRoles', 'status', 'chunkCount', 'errorMessage', 'uploadedByUid', 'uploadedByName', 'createdAt', 'updatedAt'])
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(docId)
+        && isValidDocument(incoming())
+        && incoming().uploadedByUid == existing().uploadedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'allowedRoles', 'status', 'chunkCount', 'errorMessage', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /document_chunks/{chunkId} {
+      allow get: if isValidId(chunkId) && (isAdmin() || (isStaff() && userRole() in existing().allowedRoles));
+      allow list: if isAdmin() || (isStaff() && userRole() in existing().allowedRoles);
+      allow create: if isAdmin() && isValidId(chunkId)
+        && isValidDocumentChunk(incoming())
+        && incoming().keys().hasAll(['docId', 'documentName', 'category', 'pageNumber', 'chunkIndex', 'text', 'allowedRoles', 'uploadedByUid', 'createdAt'])
+        && incoming().keys().hasOnly(['docId', 'documentName', 'category', 'pageNumber', 'chunkIndex', 'text', 'embedding', 'embeddingModel', 'allowedRoles', 'uploadedByUid', 'createdAt'])
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/documents/$(incoming().docId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(chunkId);
+    }
+
+    // ---- Copilot Chat Sessions (strictly owner-private) ----
+    match /chat_sessions/{sessionId} {
+      allow get: if isStaff() && isValidId(sessionId) && existing().userUid == request.auth.uid;
+      allow list: if isStaff() && existing().userUid == request.auth.uid;
+      allow create: if isStaff() && isValidId(sessionId)
+        && isValidChatSession(incoming())
+        && incoming().keys().hasAll(['userUid', 'title', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userUid', 'title', 'createdAt', 'updatedAt'])
+        && incoming().userUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isStaff() && isValidId(sessionId)
+        && isValidChatSession(incoming())
+        && existing().userUid == request.auth.uid
+        && incoming().userUid == existing().userUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+      allow delete: if isStaff() && isValidId(sessionId) && existing().userUid == request.auth.uid;
+
+      match /messages/{msgId} {
+        allow get: if isStaff() && isValidId(sessionId) && isValidId(msgId)
+          && get(/databases/$(database)/documents/chat_sessions/$(sessionId)).data.userUid == request.auth.uid;
+        allow list: if isStaff() && isValidId(sessionId)
+          && get(/databases/$(database)/documents/chat_sessions/$(sessionId)).data.userUid == request.auth.uid;
+        allow create: if isStaff() && isValidId(sessionId) && isValidId(msgId)
+          && isValidChatMessage(incoming())
+          && incoming().sessionId == sessionId
+          && incoming().userUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/chat_sessions/$(sessionId)).data.userUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---- AI Insights ----
+    match /ai_insights/{insightId} {
+      allow get: if isValidId(insightId) && (isAdmin() || isManager() || isProcurement() || isFinance());
+      allow list: if isAdmin() || isManager() || isProcurement() || isFinance();
+      allow create: if isStaff() && isValidId(insightId)
+        && isValidAiInsight(incoming())
+        && incoming().keys().hasAll(['type', 'severity', 'title', 'summary', 'status', 'createdByUid', 'createdAt'])
+        && incoming().keys().hasOnly(['type', 'severity', 'title', 'summary', 'evidenceRefs', 'policyRefs', 'recommendation', 'status', 'createdByUid', 'createdAt'])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if (isAdmin() || isManager() || isFinance()) && isValidId(insightId)
+        && isValidAiInsight(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(insightId);
+    }
+
+    // ---- Audit Logs (append-only) ----
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isStaff() && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().keys().hasAll(['actorUid', 'actorEmail', 'actorRole', 'action', 'entityType', 'createdAt'])
+        && incoming().keys().hasOnly(['actorUid', 'actorEmail', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

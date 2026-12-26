@@ -1,0 +1,466 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Application user profile with server-enforced RBAC role and department assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Admin", "Manager", "Procurement Officer", "Finance Officer", "Employee"] },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Pending", "Active", "Inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "AdminSentinel": {
+      "title": "AdminSentinel",
+      "description": "Sentinel document marking a verified Admin account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Organization-wide P2P defaults including currency, approval thresholds, and SLA durations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "organizationName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "currency": { "type": "string", "enum": ["INR", "USD", "EUR"] },
+        "tier1MaxAmount": { "type": "number" },
+        "tier2MaxAmount": { "type": "number" },
+        "slaApprovalDays": { "type": "integer" },
+        "slaPoCreationDays": { "type": "integer" },
+        "slaInvoiceVerificationDays": { "type": "integer" },
+        "businessDaysLabel": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationName", "currency", "tier1MaxAmount", "tier2MaxAmount", "slaApprovalDays", "slaPoCreationDays", "slaInvoiceVerificationDays", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Organizational department master record.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "costCenter": { "type": "string", "maxLength": 60 },
+        "headEmail": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Employee master record linked to a department.",
+      "type": "object",
+      "properties": {
+        "employeeCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeCode", "name", "email", "departmentId", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Supplier master record with GSTIN and contact details.",
+      "type": "object",
+      "properties": {
+        "vendorCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 400 },
+        "gstin": { "type": "string", "maxLength": 30 },
+        "category": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Blocked"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vendorCode", "name", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product or service master record.",
+      "type": "object",
+      "properties": {
+        "sku": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 40 },
+        "estimatedUnitPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sku", "name", "unit", "estimatedUnitPrice", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ApprovalRule": {
+      "title": "ApprovalRule",
+      "description": "Configurable multi-step approval threshold rule.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "minAmount": { "type": "number" },
+        "maxAmount": { "type": "number" },
+        "sequenceRoles": { "type": "array" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "minAmount", "maxAmount", "sequenceRoles", "active", "updatedAt"]
+    },
+    "SlaRule": {
+      "title": "SlaRule",
+      "description": "Configurable SLA rule measured in business days.",
+      "type": "object",
+      "properties": {
+        "stage": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "businessDays": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 240 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["stage", "businessDays", "active", "updatedAt"]
+    },
+    "PurchaseRequest": {
+      "title": "PurchaseRequest",
+      "description": "Employee purchase requisition subject to multi-level approval.",
+      "type": "object",
+      "properties": {
+        "prNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR", "USD", "EUR"] },
+        "requiredDate": { "type": "string", "maxLength": 40 },
+        "justification": { "type": "string", "maxLength": 1000 },
+        "itemCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["Draft", "Pending", "Returned for Modification", "Approved", "Rejected", "Cancelled"] },
+        "requiredSequence": { "type": "array" },
+        "approvalStepIndex": { "type": "integer" },
+        "currentApproverRole": { "type": "string", "maxLength": 40 },
+        "submittedAt": { "type": "string", "maxLength": 40 },
+        "approvedAt": { "type": "string", "maxLength": 40 },
+        "poId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["prNumber", "employeeUid", "employeeName", "departmentId", "totalAmount", "currency", "requiredDate", "justification", "status", "approvalStepIndex", "createdAt", "updatedAt"]
+    },
+    "LineItem": {
+      "title": "LineItem",
+      "description": "Subcollection line item for purchase requests, orders, receipts, or invoices.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 400 },
+        "quantity": { "type": "number" },
+        "orderedQty": { "type": "number" },
+        "receivedQty": { "type": "number" },
+        "acceptedQty": { "type": "number" },
+        "rejectedQty": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "lineTotal": { "type": "number" },
+        "poItemId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["itemName"]
+    },
+    "Approval": {
+      "title": "Approval",
+      "description": "Immutable approval decision history record.",
+      "type": "object",
+      "properties": {
+        "prId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "prNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "stepIndex": { "type": "integer" },
+        "requiredRole": { "type": "string", "maxLength": 40 },
+        "approverUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "approverName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "enum": ["Approved", "Rejected", "Returned for Modification"] },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["prId", "prNumber", "stepIndex", "requiredRole", "approverUid", "approverName", "action", "reason", "createdAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Purchase order created strictly from an approved purchase request.",
+      "type": "object",
+      "properties": {
+        "poNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "prId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "prNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "vendorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vendorName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR", "USD", "EUR"] },
+        "orderDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "expectedDeliveryDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "deliveryTerms": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["Created", "Issued", "Partially Received", "Received", "Completed", "Cancelled"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["poNumber", "prId", "prNumber", "vendorId", "vendorName", "departmentId", "totalAmount", "currency", "orderDate", "expectedDeliveryDate", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "GoodsReceipt": {
+      "title": "GoodsReceipt",
+      "description": "Goods receipt note recording received, accepted, and rejected quantities against a PO.",
+      "type": "object",
+      "properties": {
+        "grnNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "poId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "poNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "vendorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vendorName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "receivedDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "totalOrderedQty": { "type": "number" },
+        "totalReceivedQty": { "type": "number" },
+        "totalAcceptedQty": { "type": "number" },
+        "totalRejectedQty": { "type": "number" },
+        "inspectionStatus": { "type": "string", "enum": ["Accepted", "Partially Accepted", "Rejected", "Pending Inspection"] },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["grnNumber", "poId", "poNumber", "vendorId", "vendorName", "receivedDate", "inspectionStatus", "createdByUid", "createdAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Vendor invoice validated with three-way matching against PO and GRN.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "vendorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vendorName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "poId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "poNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR", "USD", "EUR"] },
+        "invoiceDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "dueDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "verificationStatus": { "type": "string", "enum": ["Pending", "Matched", "Mismatch", "Verified", "Rejected"] },
+        "paymentStatus": { "type": "string", "enum": ["Pending", "Scheduled", "Paid", "Failed"] },
+        "mismatchFlags": { "type": "array" },
+        "duplicateFlag": { "type": "boolean" },
+        "missingGrnFlag": { "type": "boolean" },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceNumber", "vendorId", "vendorName", "poId", "poNumber", "totalAmount", "currency", "invoiceDate", "dueDate", "verificationStatus", "paymentStatus", "duplicateFlag", "missingGrnFlag", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Recorded payment entry linked to an invoice (no banking execution).",
+      "type": "object",
+      "properties": {
+        "paymentRef": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "vendorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vendorName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR", "USD", "EUR"] },
+        "paymentDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Pending", "Scheduled", "Paid", "Failed"] },
+        "transactionReference": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentRef", "invoiceId", "invoiceNumber", "vendorId", "vendorName", "amount", "currency", "paymentDate", "status", "createdByUid", "createdAt"]
+    },
+    "ProcessLog": {
+      "title": "ProcessLog",
+      "description": "Stage-level workflow timestamp and SLA tracking record.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "enum": ["PR", "PO", "GRN", "Invoice", "Payment"] },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "refNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "prId": { "type": "string", "maxLength": 128 },
+        "stage": { "type": "string", "enum": ["Requisition", "Approval", "PO", "Goods Receipt", "Invoice Verification", "Payment"] },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "assigneeUid": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "startedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "endedAt": { "type": "string", "maxLength": 40 },
+        "durationBusinessDays": { "type": "number" },
+        "slaBusinessDays": { "type": "number" },
+        "delayBusinessDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["Completed", "Current", "Pending", "Delayed", "Failed"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entityType", "entityId", "refNumber", "stage", "startedAt", "status", "createdByUid", "createdAt"]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Knowledge base document metadata with RBAC visibility.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fileType": { "type": "string", "enum": ["PDF", "DOCX", "TXT"] },
+        "sizeBytes": { "type": "integer" },
+        "allowedRoles": { "type": "array" },
+        "status": { "type": "string", "enum": ["Processing", "Indexed", "Failed"] },
+        "chunkCount": { "type": "integer" },
+        "errorMessage": { "type": "string", "maxLength": 600 },
+        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "fileType", "sizeBytes", "allowedRoles", "status", "chunkCount", "uploadedByUid", "createdAt", "updatedAt"]
+    },
+    "DocumentChunk": {
+      "title": "DocumentChunk",
+      "description": "Extracted and embedded text chunk for RAG retrieval.",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "documentName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pageNumber": { "type": "integer" },
+        "chunkIndex": { "type": "integer" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "embedding": { "type": "array" },
+        "embeddingModel": { "type": "string", "maxLength": 80 },
+        "allowedRoles": { "type": "array" },
+        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docId", "documentName", "category", "pageNumber", "chunkIndex", "text", "allowedRoles", "uploadedByUid", "createdAt"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "Private ProcureIQ Assistant conversation session belonging to a user.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "title", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a private ProcureIQ Assistant session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "facts": { "type": "array" },
+        "recommendations": { "type": "array" },
+        "citations": { "type": "array" },
+        "toolsUsed": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userUid", "role", "content", "createdAt"]
+    },
+    "AiInsight": {
+      "title": "AiInsight",
+      "description": "Evidence-backed insight or anomaly report generated by the AI Process Analyst.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["SLA Breach", "Bottleneck", "Spend Anomaly", "Mismatch Pattern", "Delivery Delay", "Summary"] },
+        "severity": { "type": "string", "enum": ["Info", "Warning", "Critical"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "evidenceRefs": { "type": "array" },
+        "policyRefs": { "type": "array" },
+        "recommendation": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Open", "Acknowledged", "Resolved"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "severity", "title", "summary", "status", "createdByUid", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only audit trail entry for sensitive P2P actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "actorRole", "action", "entityType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "User" }, "description": "User profiles and RBAC role assignments." },
+    "/admins/{adminId}": { "schema": { "$ref": "AdminSentinel" }, "description": "Admin sentinel records." },
+    "/settings/{settingId}": { "schema": { "$ref": "Settings" }, "description": "Global P2P configuration and thresholds." },
+    "/departments/{deptId}": { "schema": { "$ref": "Department" }, "description": "Department master data." },
+    "/employees/{empId}": { "schema": { "$ref": "Employee" }, "description": "Employee master data." },
+    "/vendors/{vendorId}": { "schema": { "$ref": "Vendor" }, "description": "Vendor master data." },
+    "/products/{productId}": { "schema": { "$ref": "Product" }, "description": "Product catalog master data." },
+    "/approval_rules/{ruleId}": { "schema": { "$ref": "ApprovalRule" }, "description": "Approval matrix rules." },
+    "/sla_rules/{ruleId}": { "schema": { "$ref": "SlaRule" }, "description": "SLA rules in business days." },
+    "/purchase_requests/{prId}": { "schema": { "$ref": "PurchaseRequest" }, "description": "Purchase requests." },
+    "/purchase_requests/{prId}/items/{itemId}": { "schema": { "$ref": "LineItem" }, "description": "Purchase request line items." },
+    "/approvals/{approvalId}": { "schema": { "$ref": "Approval" }, "description": "Approval history entries." },
+    "/purchase_orders/{poId}": { "schema": { "$ref": "PurchaseOrder" }, "description": "Purchase orders." },
+    "/purchase_orders/{poId}/items/{itemId}": { "schema": { "$ref": "LineItem" }, "description": "Purchase order line items." },
+    "/goods_receipts/{grnId}": { "schema": { "$ref": "GoodsReceipt" }, "description": "Goods receipts." },
+    "/goods_receipts/{grnId}/items/{itemId}": { "schema": { "$ref": "LineItem" }, "description": "Goods receipt line items." },
+    "/invoices/{invId}": { "schema": { "$ref": "Invoice" }, "description": "Vendor invoices." },
+    "/invoices/{invId}/items/{itemId}": { "schema": { "$ref": "LineItem" }, "description": "Invoice line items." },
+    "/payments/{payId}": { "schema": { "$ref": "Payment" }, "description": "Recorded payments." },
+    "/process_logs/{logId}": { "schema": { "$ref": "ProcessLog" }, "description": "Stage-level workflow monitoring logs." },
+    "/documents/{docId}": { "schema": { "$ref": "DocumentRecord" }, "description": "Knowledge base document records." },
+    "/document_chunks/{chunkId}": { "schema": { "$ref": "DocumentChunk" }, "description": "Embedded chunks for role-filtered RAG." },
+    "/chat_sessions/{sessionId}": { "schema": { "$ref": "ChatSession" }, "description": "Private Copilot chat sessions." },
+    "/chat_sessions/{sessionId}/messages/{msgId}": { "schema": { "$ref": "ChatMessage" }, "description": "Messages inside a Copilot session." },
+    "/ai_insights/{insightId}": { "schema": { "$ref": "AiInsight" }, "description": "Generated AI Process Analyst insights." },
+    "/audit_logs/{logId}": { "schema": { "$ref": "AuditLog" }, "description": "Append-only audit logs." }
+  }
+}

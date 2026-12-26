@@ -1,0 +1,6 @@
+{
+  "name": "ERP Copilot",
+  "description": "Enterprise Procure-to-Pay management, process analytics, RAG knowledge base, and AI ERP Copilot.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
